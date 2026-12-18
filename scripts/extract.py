@@ -60,10 +60,18 @@ def listing(root, relroot=""):
     lines = []
     for p in sorted(root.rglob("*")):
         rel = p.relative_to(root)
-        if p.is_dir():
+        try:
+            st = p.lstat()
+        except OSError:
+            lines.append(f"? {rel} (stat failed)"); continue
+        if p.is_symlink():
+            try: tgt = os.readlink(p)
+            except OSError: tgt = "?"
+            lines.append(f"l {st.st_size:>12} {rel} -> {tgt}")
+        elif p.is_dir():
             lines.append(f"d {rel}/")
         else:
-            lines.append(f"f {p.stat().st_size:>12} {rel}")
+            lines.append(f"f {st.st_size:>12} {rel}")
     return "\n".join(lines) + "\n"
 
 def copy_if(src, rel):
@@ -205,8 +213,11 @@ for part in PARTS:
     for vdir in tree.rglob("vintf"):
         if vdir.is_dir():
             for vf in vdir.rglob("*"):
-                if vf.is_file() and vf.stat().st_size < 2_000_000:
-                    copy_if(vf, f"parts/{part}/vintf/{vf.relative_to(tree)}")
+                try:
+                    if vf.is_file() and vf.lstat().st_size < 2_000_000:
+                        copy_if(vf, f"parts/{part}/vintf/{vf.relative_to(tree)}")
+                except OSError:
+                    pass
     # floating_feature
     for ff in tree.rglob("floating_feature.xml"):
         copy_if(ff, f"parts/{part}/floating_feature.xml")
@@ -233,7 +244,9 @@ for part in PARTS:
     for d in tree.rglob("apex"):
         if d.is_dir():
             for f in sorted(d.iterdir()):
-                apex_lines.append(f"{f.name} {f.stat().st_size if f.is_file() else 'dir'}")
+                try: sz = f.lstat().st_size
+                except OSError: sz = -1
+                apex_lines.append(f"{f.name} {sz if f.is_file() else 'dir'}")
     save(f"parts/{part}/apex.txt", "\n".join(sorted(apex_lines)) + "\n")
     # framework jars
     fw_lines = []
