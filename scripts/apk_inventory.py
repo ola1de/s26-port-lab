@@ -31,9 +31,14 @@ for part in ("system", "system_ext", "product"):
     if not img.exists():
         continue
     tree = WORK / f"tree-{part}"; tree.mkdir(exist_ok=True)
+    r = run(["file", "-b", str(img)])
+    print(f"{part} img type: {r.stdout.strip()} size={img.stat().st_size}")
     r = run(["fsck.erofs", f"--extract={tree}", str(img)])
+    print(f"fsck.erofs rc={r.returncode} err={r.stderr[-500:]}")
     if not any(tree.iterdir()):
-        run(["debugfs", "-R", f"rdump / {tree}", str(img)])
+        r = run(["debugfs", "-R", f"rdump / {tree}", str(img)])
+        print(f"debugfs rc={r.returncode} err={r.stderr[-500:]}")
+    print(f"{part} tree entries: {sum(1 for _ in tree.rglob('*'))}")
     apks = sorted(tree.rglob("*.apk"))
     print(f"{part}: {len(apks)} apks")
     for apk_path in apks:
