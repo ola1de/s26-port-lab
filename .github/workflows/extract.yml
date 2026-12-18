@@ -1,0 +1,47 @@
+name: s26-port-extract
+on:
+  workflow_dispatch:
+    inputs:
+      device:
+        description: "a56 or s26"
+        required: true
+        default: "a56"
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lz4 erofs-utils android-sdk-libsparse-utils p7zip-full unzip cpio zstd > /dev/null
+          pip install -q androguard 2>&1 | tail -1
+          df -h /
+      - name: Download firmware via samloader (Samsung FUS)
+        env:
+          DEV: ${{ inputs.device }}
+        run: |
+          curl -sL -o samloader.zip https://github.com/topjohnwu/samloader-rs/releases/download/3.0.0/samloader-v3.0.0-linux-x86_64.zip
+          unzip -o samloader.zip && chmod +x samloader && ./samloader --version
+          mkdir -p fw out
+          if [ "$DEV" = "a56" ]; then MODEL=SM-A566B; else MODEL=SM-S942B; fi
+          ./samloader download --model "$MODEL" --region ECT --out-dir fw --threads 16
+          ls -lh fw
+          ./samloader verify-md5 fw/*.tar.md5 || true
+      - name: Extract comparison inputs
+        env:
+          DEV: ${{ inputs.device }}
+        run: |
+          python3 scripts/extract.py "$DEV" fw out
+          python3 scripts/apk_inventory.py "$DEV" fw out
+          du -sh out; find out -type f | wc -l
+      - name: Package inputs
+        env:
+          DEV: ${{ inputs.device }}
+        run: tar -czf "inputs-$DEV.tar.gz" out && ls -lh "inputs-$DEV.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: inputs-${{ inputs.device }}
+          path: inputs-${{ inputs.device }}.tar.gz
+          retention-days: 3
